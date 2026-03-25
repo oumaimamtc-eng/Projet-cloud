@@ -1,0 +1,228 @@
+version: '3.8'
+
+networks:
+  taskflow-network:
+    driver: bridge
+
+volumes:
+  mongo-auth-data:
+  mongo-project-data:
+  mongo-task-data:
+  mongo-chat-data:
+  redis-data:
+
+services:
+  mongo-auth:
+    image: mongo:7
+    container_name: taskflow-mongo-auth
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpass
+      MONGO_INITDB_DATABASE: taskflow_auth
+    volumes:
+      - mongo-auth-data:/data/db
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo-project:
+    image: mongo:7
+    container_name: taskflow-mongo-project
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpass
+      MONGO_INITDB_DATABASE: taskflow_projects
+    volumes:
+      - mongo-project-data:/data/db
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo-task:
+    image: mongo:7
+    container_name: taskflow-mongo-task
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpass
+      MONGO_INITDB_DATABASE: taskflow_tasks
+    volumes:
+      - mongo-task-data:/data/db
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mongo-chat:
+    image: mongo:7
+    container_name: taskflow-mongo-chat
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpass
+      MONGO_INITDB_DATABASE: taskflow_chat
+    volumes:
+      - mongo-chat-data:/data/db
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: taskflow-redis
+    restart: unless-stopped
+    volumes:
+      - redis-data:/data
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  auth-service:
+    build:
+      context: ./auth-service
+      dockerfile: Dockerfile
+    container_name: taskflow-auth
+    restart: unless-stopped
+    environment:
+      PORT: 4001
+      MONGO_URI: mongodb://root:rootpass@mongo-auth:27017/taskflow_auth?authSource=admin
+      JWT_SECRET: taskflow_jwt_super_secret_key_2025
+      JWT_REFRESH_SECRET: taskflow_refresh_super_secret_key_2025
+      JWT_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
+    depends_on:
+      mongo-auth:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  project-service:
+    build:
+      context: ./project-service
+      dockerfile: Dockerfile
+    container_name: taskflow-project
+    restart: unless-stopped
+    environment:
+      PORT: 4002
+      MONGO_URI: mongodb://root:rootpass@mongo-project:27017/taskflow_projects?authSource=admin
+      JWT_SECRET: taskflow_jwt_super_secret_key_2025
+      AUTH_SERVICE_URL: http://auth-service:4001
+      NODE_ENV: production
+    depends_on:
+      mongo-project:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  task-service:
+    build:
+      context: ./task-service
+      dockerfile: Dockerfile
+    container_name: taskflow-task
+    restart: unless-stopped
+    environment:
+      PORT: 4003
+      MONGO_URI: mongodb://root:rootpass@mongo-task:27017/taskflow_tasks?authSource=admin
+      JWT_SECRET: taskflow_jwt_super_secret_key_2025
+      AUTH_SERVICE_URL: http://auth-service:4001
+      PROJECT_SERVICE_URL: http://project-service:4002
+      NODE_ENV: production
+    depends_on:
+      mongo-task:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      project-service:
+        condition: service_healthy
+    networks:
+      - taskflow-network
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:4003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  chat-service:
+    build:
+      context: ./chat-service
+      dockerfile: Dockerfile
+    container_name: taskflow-chat
+    restart: unless-stopped
+    environment:
+      PORT: 4004
+      MONGO_URI: mongodb://root:rootpass@mongo-chat:27017/taskflow_chat?authSource=admin
+      JWT_SECRET: taskflow_jwt_super_secret_key_2025
+      REDIS_URL: redis://redis:6379
+      NODE_ENV: production
+    depends_on:
+      mongo-chat:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    networks:
+      - taskflow-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: taskflow-frontend
+    restart: unless-stopped
+    networks:
+      - taskflow-network
+
+  nginx:
+    image: nginx:alpine
+    container_name: taskflow-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - auth-service
+      - project-service
+      - task-service
+      - chat-service
+      - frontend
+    networks:
+      - taskflow-network

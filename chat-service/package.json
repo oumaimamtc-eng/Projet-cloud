@@ -1,0 +1,18 @@
+{
+  "name": "chat-service",
+  "version": "1.0.0",
+  "description": "TaskFlow Real-time Chat & Notifications Microservice",
+  "main": "src/server.js",
+  "scripts": { "start": "node src/server.js", "dev": "nodemon src/server.js" },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.18.2",
+    "helmet": "^7.1.0",
+    "ioredis": "^5.3.2",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.0.3",
+    "morgan": "^1.10.0",
+    "socket.io": "^4.6.1"
+  },
+  "devDependencies": { "nodemon": "^3.0.2" }
+}
